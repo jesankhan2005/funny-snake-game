@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🐍 Funny Snake Game</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  background: #0a0a1a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  font-family: 'Courier New', monospace;
+  overflow: hidden;
+}
+
+h1 {
+  color: #00ff88;
+  font-size: 2.5rem;
+  margin-bottom: 10px;
+  text-shadow: 0 0 20px rgba(0,255,136,0.5);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { text-shadow: 0 0 20px rgba(0,255,136,0.5); }
+  50% { text-shadow: 0 0 40px rgba(0,255,136,1); }
+}
+
+.subtitle {
+  color: #888;
+  font-size: 0.9rem;
+  margin-bottom: 15px;
+}
+
+.stats {
+  display: flex;
+  gap: 30px;
+  margin-bottom: 15px;
+}
+
+.stat-box {
+  background: #111128;
+  border: 1px solid #00ff88;
+  padding: 8px 20px;
+  border-radius: 5px;
+  text-align: center;
+}
+
+.stat-label { color: #888; font-size: 0.7rem; text-transform: uppercase; }
+.stat-value { color: #00ff88; font-size: 1.5rem; font-weight: bold; }
+
+#gameCanvas {
+  border: 2px solid #00ff88;
+  box-shadow: 0 0 30px rgba(0,255,136,0.3);
+  border-radius: 5px;
+}
+
+.message {
+  margin-top: 15px;
+  color: #ffdd00;
+  font-size: 1.1rem;
+  height: 30px;
+  text-align: center;
+  animation: fadeMsg 0.3s ease;
+}
+
+@keyframes fadeMsg {
+  from { opacity: 0; transform: translateY(-10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.controls {
+  margin-top: 15px;
+  color: #555;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+#overlay {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  background: rgba(0,0,0,0.85);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.overlay-title {
+  font-size: 3rem;
+  color: #00ff88;
+  margin-bottom: 10px;
+}
+
+.overlay-score {
+  font-size: 1.5rem;
+  color: #ffdd00;
+  margin-bottom: 10px;
+}
+
+.overlay-msg {
+  font-size: 1.1rem;
+  color: #ff3d6b;
+  margin-bottom: 30px;
+  text-align: center;
+  max-width: 300px;
+}
+
+.play-btn {
+  background: #00ff88;
+  color: #000;
+  border: none;
+  padding: 15px 40px;
+  font-size: 1.2rem;
+  font-family: 'Courier New', monospace;
+  font-weight: bold;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+  transition: all 0.2s;
+}
+
+.play-btn:hover {
+  background: #00cc6e;
+  transform: scale(1.05);
+}
+
+.canvas-wrapper {
+  position: relative;
+}
+</style>
+</head>
+<body>
+
+<h1>🐍 Funny Snake</h1>
+<p class="subtitle">by Jesan Khan — Don't let the snake eat itself! 😂</p>
+
+<div class="stats">
+  <div class="stat-box">
+    <div class="stat-label">Score</div>
+    <div class="stat-value" id="score">0</div>
+  </div>
+  <div class="stat-box">
+    <div class="stat-label">Best</div>
+    <div class="stat-value" id="best">0</div>
+  </div>
+  <div class="stat-box">
+    <div class="stat-label">Level</div>
+    <div class="stat-value" id="level">1</div>
+  </div>
+</div>
+
+<div class="canvas-wrapper">
+  <canvas id="gameCanvas" width="500" height="500"></canvas>
+  <div id="overlay">
+    <div class="overlay-title">🐍</div>
+    <div class="overlay-score" id="overlayScore">Ready?</div>
+    <div class="overlay-msg" id="overlayMsg">Use Arrow Keys or WASD to move the snake. Eat food to grow!</div>
+    <button class="play-btn" onclick="startGame()">▶ START GAME</button>
+  </div>
+</div>
+
+<div class="message" id="message"></div>
+<div class="controls">Arrow Keys / WASD to move &nbsp;|&nbsp; Space to pause</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const GRID = 20;
+const COLS = canvas.width / GRID;
+const ROWS = canvas.height / GRID;
+
+let snake, dir, nextDir, food, score, best, level, speed, gameLoop, paused, gameOver;
+
+const funnyEatMessages = [
+  "Yummy! 😋", "More food! 🤤", "Delicious! 🍽️", "Om nom nom! 😂",
+  "Getting chonky! 🐍", "Feed me more! 😆", "So tasty! 🎉",
+  "Growing up! 💪", "Hungry boi! 🍎", "Epic meal! 🏆"
+];
+
+const funnyDeathMessages = [
+  "You absolute muppet! 🤦", "Did you just eat yourself?! 😂",
+  "Snake.exe has stopped working 💀", "Bruh... really? 🤣",
+  "The wall said no! 🧱", "That's gotta hurt! 😬",
+  "Maybe try not hitting walls? 🤔", "Game Over, skill issue! 😭",
+  "Your snake said bye bye! 👋", "404: Snake not found! 💀"
+];
+
+const foods = ['🍎','🍊','🍋','🍇','🍓','🫐','🍑','🥝','🍕','🍔','🌮','🍩','🎂','🍦'];
+
+function startGame() {
+  document.getElementById('overlay').style.display = 'none';
+  snake = [{x: 10, y: 10}, {x: 9, y: 10}, {x: 8, y: 10}];
+  dir = {x: 1, y: 0};
+  nextDir = {x: 1, y: 0};
+  score = 0;
+  level = 1;
+  speed = 150;
+  paused = false;
+  gameOver = false;
+  best = parseInt(localStorage.getItem('snakeBest') || 0);
+  updateStats();
+  spawnFood();
+  if (gameLoop) clearInterval(gameLoop);
+  gameLoop = setInterval(update, speed);
+}
+
+function spawnFood() {
+  let pos;
+  do {
+    pos = {
+      x: Math.floor(Math.random() * COLS),
+      y: Math.floor(Math.random() * ROWS),
+      emoji: foods[Math.floor(Math.random() * foods.length)]
+    };
+  } while (snake.some(s => s.x === pos.x && s.y === pos.y));
+  food = pos;
+}
+
+function update() {
+  if (paused || gameOver) return;
+
+  dir = {...nextDir};
+  const head = {x: snake[0].x + dir.x, y: snake[0].y + dir.y};
+
+  // Wall collision
+  if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+    endGame();
+    return;
+  }
+
+  // Self collision
+  if (snake.some(s => s.x === head.x && s.y === head.y)) {
+    endGame();
+    return;
+  }
+
+  snake.unshift(head);
+
+  // Eat food
+  if (head.x === food.x && head.y === food.y) {
+    score += level * 10;
+    showMessage(funnyEatMessages[Math.floor(Math.random() * funnyEatMessages.length)]);
+    spawnFood();
+
+    // Level up
+    if (score >= level * 50) {
+      level++;
+      speed = Math.max(60, speed - 15);
+      clearInterval(gameLoop);
+      gameLoop = setInterval(update, speed);
+    }
+    updateStats();
+  } else {
+    snake.pop();
+  }
+
+  draw();
+}
+
+function draw() {
+  // Background
+  ctx.fillStyle = '#0a0a1a';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Grid dots
+  ctx.fillStyle = 'rgba(255,255,255,0.03)';
+  for (let x = 0; x < COLS; x++) {
+    for (let y = 0; y < ROWS; y++) {
+      ctx.fillRect(x * GRID + GRID/2 - 1, y * GRID + GRID/2 - 1, 2, 2);
+    }
+  }
+
+  // Snake body
+  snake.forEach((seg, i) => {
+    const isHead = i === 0;
+    const alpha = 1 - (i / snake.length) * 0.5;
+
+    if (isHead) {
+      // Head glow
+      ctx.shadowColor = '#00ff88';
+      ctx.shadowBlur = 15;
+      ctx.fillStyle = '#00ff88';
+      ctx.beginPath();
+      ctx.roundRect(seg.x * GRID + 1, seg.y * GRID + 1, GRID - 2, GRID - 2, 6);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Eyes
+      ctx.fillStyle = '#000';
+      const ex = dir.x === 1 ? 12 : dir.x === -1 ? 4 : 6;
+      const ey = dir.y === 1 ? 12 : dir.y === -1 ? 4 : 6;
+      ctx.beginPath();
+      ctx.arc(seg.x * GRID + ex, seg.y * GRID + ey, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(seg.x * GRID + (GRID - ex), seg.y * GRID + ey, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tongue
+      ctx.strokeStyle = '#ff3d6b';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      const tx = seg.x * GRID + GRID/2 + dir.x * 10;
+      const ty = seg.y * GRID + GRID/2 + dir.y * 10;
+      ctx.moveTo(seg.x * GRID + GRID/2 + dir.x * 8, seg.y * GRID + GRID/2 + dir.y * 8);
+      ctx.lineTo(tx + dir.y * 3, ty + dir.x * 3);
+      ctx.moveTo(seg.x * GRID + GRID/2 + dir.x * 8, seg.y * GRID + GRID/2 + dir.y * 8);
+      ctx.lineTo(tx - dir.y * 3, ty - dir.x * 3);
+      ctx.stroke();
+
+    } else {
+      // Body gradient
+      const g = i / snake.length;
+      const r = Math.floor(0 + g * 100);
+      const gr = Math.floor(255 - g * 100);
+      ctx.fillStyle = `rgba(${r}, ${gr}, 136, ${alpha})`;
+      ctx.beginPath();
+      ctx.roundRect(seg.x * GRID + 2, seg.y * GRID + 2, GRID - 4, GRID - 4, 4);
+      ctx.fill();
+    }
+  });
+
+  // Food
+  ctx.font = `${GRID - 2}px serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(food.emoji, food.x * GRID + GRID/2, food.y * GRID + GRID/2 + 1);
+
+  // Border glow
+  ctx.strokeStyle = 'rgba(0,255,136,0.3)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(0, 0, canvas.width, canvas.height);
+}
+
+function endGame() {
+  gameOver = true;
+  clearInterval(gameLoop);
+
+  if (score > best) {
+    best = score;
+    localStorage.setItem('snakeBest', best);
+  }
+
+  const msg = funnyDeathMessages[Math.floor(Math.random() * funnyDeathMessages.length)];
+
+  document.getElementById('overlayScore').textContent = `Score: ${score} | Best: ${best}`;
+  document.getElementById('overlayMsg').textContent = msg;
+  document.querySelector('.overlay-title').textContent = '💀';
+  document.querySelector('.play-btn').textContent = '▶ PLAY AGAIN';
+  document.getElementById('overlay').style.display = 'flex';
+  updateStats();
+}
+
+function showMessage(msg) {
+  const el = document.getElementById('message');
+  el.textContent = msg;
+  el.style.animation = 'none';
+  el.offsetHeight;
+  el.style.animation = 'fadeMsg 0.3s ease';
+  setTimeout(() => el.textContent = '', 1500);
+}
+
+function updateStats() {
+  document.getElementById('score').textContent = score;
+  document.getElementById('best').textContent = best || parseInt(localStorage.getItem('snakeBest') || 0);
+  document.getElementById('level').textContent = level;
+}
+
+// Controls
+document.addEventListener('keydown', e => {
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d',' '].includes(e.key)) {
+    e.preventDefault();
+  }
+
+  if (e.key === ' ') {
+    paused = !paused;
+    if (paused) showMessage('⏸ PAUSED');
+    else showMessage('▶ RESUMED');
+    return;
+  }
+
+  const moves = {
+    'ArrowUp': {x: 0, y: -1}, 'w': {x: 0, y: -1},
+    'ArrowDown': {x: 0, y: 1}, 's': {x: 0, y: 1},
+    'ArrowLeft': {x: -1, y: 0}, 'a': {x: -1, y: 0},
+    'ArrowRight': {x: 1, y: 0}, 'd': {x: 1, y: 0},
+  };
+
+  const newDir = moves[e.key];
+  if (newDir && !(newDir.x === -dir.x && newDir.y === -dir.y)) {
+    nextDir = newDir;
+  }
+});
+
+// Touch controls
+let touchStart = null;
+canvas.addEventListener('touchstart', e => {
+  touchStart = {x: e.touches[0].clientX, y: e.touches[0].clientY};
+  e.preventDefault();
+}, {passive: false});
+
+canvas.addEventListener('touchend', e => {
+  if (!touchStart) return;
+  const dx = e.changedTouches[0].clientX - touchStart.x;
+  const dy = e.changedTouches[0].clientY - touchStart.y;
+  if (Math.abs(dx) > Math.abs(dy)) {
+    nextDir = dx > 0 ? {x:1,y:0} : {x:-1,y:0};
+  } else {
+    nextDir = dy > 0 ? {x:0,y:1} : {x:0,y:-1};
+  }
+  e.preventDefault();
+}, {passive: false});
+
+// Initial draw
+ctx.fillStyle = '#0a0a1a';
+ctx.fillRect(0, 0, canvas.width, canvas.height);
+best = parseInt(localStorage.getItem('snakeBest') || 0);
+updateStats();
+</script>
+</body>
+</html>
